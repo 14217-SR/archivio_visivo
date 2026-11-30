@@ -112,7 +112,7 @@
       const sprite = new THREE.Sprite(material);
       sprite.scale.set(SIZE, SIZE, 1);
       sprite.position.set(Number(item.x) || 0, Number(item.y) || 0, Number(item.z) || 0);
-      Object.assign(sprite.userData, item, { base: [SIZE, SIZE] });
+      Object.assign(sprite.userData, item, { dims: [SIZE, SIZE] });
       scene.add(sprite);
       pointMeshes.push(sprite);
 
@@ -127,7 +127,7 @@
         material.map = new THREE.CanvasTexture(cv);
         material.needsUpdate = true;
         const s = SIZE / Math.max(cw, ch);
-        sprite.userData.base = [cw * s, ch * s];
+        sprite.userData.dims = [cw * s, ch * s];
         sprite.scale.set(cw * s, ch * s, 1);
       };
       img.onerror = () => console.warn('Immagine non trovata:', IMG_DIR + item.filename);
@@ -210,7 +210,7 @@
   });
 
   function setHover(m, on) {
-    const f = on ? 1.5 : 1, [w, hh] = m.userData.base;
+    const f = on ? 1.5 : 1, [w, hh] = m.userData.dims;
     m.scale.set(w * f, hh * f, 1);
     m.renderOrder = on ? 10 : 0;
   }
