@@ -38,7 +38,6 @@
   // Percorsi relativi alla root della repository GitHub
   const CSV_PATH = '02_database/database_immagini.csv';
   const IMG_DIR = '01_immagini/';
-  const THUMB_DIR = '03_miniature/';
 
   let DATA = [];
   let pointMeshes = [];
@@ -105,25 +104,34 @@
       categorySelect.appendChild(opt);
     });
 
-    const loader = new THREE.TextureLoader();
-    const SIZE = 13; // altezza massima di ogni foto nello spazio 3D
+    const SIZE = 13;      // altezza/larghezza massima di ogni foto nello spazio 3D
+    const TEX_MAX = 512;  // le foto vengono rimpicciolite a max 512 px per la GPU
 
     DATA.forEach((item) => {
-      const stem = String(item.filename).replace(/\.[^.]+$/, '');
-      const tex = loader.load(THUMB_DIR + encodeURIComponent(stem) + '.jpg', (t) => {
-        const w = t.image.width, h = t.image.height;
-        const k = SIZE / Math.max(w, h);
-        sprite.userData.base = [w * k, h * k];
-        sprite.scale.set(w * k, h * k, 1);
-      });
-      const material = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.97 });
+      const material = new THREE.SpriteMaterial({ transparent: true, opacity: 0.97 });
       const sprite = new THREE.Sprite(material);
       sprite.scale.set(SIZE, SIZE, 1);
       sprite.position.set(Number(item.x) || 0, Number(item.y) || 0, Number(item.z) || 0);
       Object.assign(sprite.userData, item, { base: [SIZE, SIZE] });
-
       scene.add(sprite);
       pointMeshes.push(sprite);
+
+      // Carica direttamente l'immagine originale e la riduce con un canvas
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, TEX_MAX / Math.max(img.width, img.height));
+        const cw = Math.round(img.width * k), ch = Math.round(img.height * k);
+        const cv = document.createElement('canvas');
+        cv.width = cw; cv.height = ch;
+        cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+        material.map = new THREE.CanvasTexture(cv);
+        material.needsUpdate = true;
+        const s = SIZE / Math.max(cw, ch);
+        sprite.userData.base = [cw * s, ch * s];
+        sprite.scale.set(cw * s, ch * s, 1);
+      };
+      img.onerror = () => console.warn('Immagine non trovata:', IMG_DIR + item.filename);
+      img.src = IMG_DIR + encodeURIComponent(item.filename);
     });
 
     updateFilter();
