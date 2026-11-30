@@ -22,7 +22,7 @@
 
 <div id="panel">
   <h2>ARCHIVIO VISIVO · t-SNE 3D</h2>
-  <p>Trascina per ruotare · rotella per zoom · passa sui punti per esplorare le immagini.</p>
+  <p>Trascina per ruotare · rotella per zoom · passa sulle foto per ingrandirle e leggere la scheda.</p>
   <input id="search" placeholder="Cerca nome, soggetto, autore, note…">
   <select id="category"><option value="">Tutte le categorie</option></select>
   <div id="count">Caricamento database...</div>
@@ -38,6 +38,7 @@
   // Percorsi relativi alla root della repository GitHub
   const CSV_PATH = '02_database/database_immagini.csv';
   const IMG_DIR = '01_immagini/';
+  const THUMB_DIR = '03_miniature/';
 
   let DATA = [];
   let pointMeshes = [];
@@ -104,20 +105,25 @@
       categorySelect.appendChild(opt);
     });
 
-    // Crea una geometria condivisa per ottimizzare le prestazioni
-    const geometry = new THREE.SphereGeometry(1.8, 12, 12);
+    const loader = new THREE.TextureLoader();
+    const SIZE = 13; // altezza massima di ogni foto nello spazio 3D
 
-    DATA.forEach((item, index) => {
-      // Genera un colore basato sulla categoria (o bianco di default)
-      const color = item.category ? stringToColor(String(item.category)) : new THREE.Color(0x66aaff);
-      const material = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.9 });
-      
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(Number(item.x) || 0, Number(item.y) || 0, Number(item.z) || 0);
-      mesh.userData = item; // Salva i metadati nel punto 3D
-      
-      scene.add(mesh);
-      pointMeshes.push(mesh);
+    DATA.forEach((item) => {
+      const stem = String(item.filename).replace(/\.[^.]+$/, '');
+      const tex = loader.load(THUMB_DIR + encodeURIComponent(stem) + '.jpg', (t) => {
+        const w = t.image.width, h = t.image.height;
+        const k = SIZE / Math.max(w, h);
+        sprite.userData.base = [w * k, h * k];
+        sprite.scale.set(w * k, h * k, 1);
+      });
+      const material = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.97 });
+      const sprite = new THREE.Sprite(material);
+      sprite.scale.set(SIZE, SIZE, 1);
+      sprite.position.set(Number(item.x) || 0, Number(item.y) || 0, Number(item.z) || 0);
+      Object.assign(sprite.userData, item, { base: [SIZE, SIZE] });
+
+      scene.add(sprite);
+      pointMeshes.push(sprite);
     });
 
     updateFilter();
@@ -149,7 +155,6 @@
 
       if (matchesCat && matchesSearch) {
         mesh.visible = true;
-        mesh.material.opacity = 0.95;
         visibleCount++;
       } else {
         mesh.visible = false;
@@ -178,9 +183,9 @@
     if (intersects.length > 0) {
       const hit = intersects[0].object;
       if (hoveredMesh !== hit) {
-        if (hoveredMesh) hoveredMesh.scale.set(1, 1, 1);
+        if (hoveredMesh) setHover(hoveredMesh, false);
         hoveredMesh = hit;
-        hoveredMesh.scale.set(1.8, 1.8, 1.8);
+        setHover(hoveredMesh, true);
         showTooltip(hit.userData, event.clientX, event.clientY);
       } else {
         moveTooltip(event.clientX, event.clientY);
@@ -188,13 +193,19 @@
       document.body.style.cursor = 'pointer';
     } else {
       if (hoveredMesh) {
-        hoveredMesh.scale.set(1, 1, 1);
+        setHover(hoveredMesh, false);
         hoveredMesh = null;
       }
       tipDiv.style.display = 'none';
       document.body.style.cursor = 'default';
     }
   });
+
+  function setHover(m, on) {
+    const f = on ? 1.5 : 1, [w, hh] = m.userData.base;
+    m.scale.set(w * f, hh * f, 1);
+    m.renderOrder = on ? 10 : 0;
+  }
 
   function showTooltip(item, x, y) {
     const imgSrc = IMG_DIR + encodeURIComponent(item.filename);
