@@ -63,13 +63,29 @@
   const tipDiv = document.getElementById('tip');
 
   // Caricamento e parsing del CSV
+  // Mappa le intestazioni del CSV (maiuscole, punti, spazi) sui nomi usati nel codice
+  const HEADER_MAP = {
+    'id': 'id', 'filename': 'filename', 'ringhiera': 'ringhiera', 'materiale': 'materiale',
+    'strutturadisupporto': 'struttura', 'base': 'base', 'categoria': 'category',
+    'fonti': 'source', 'autore': 'author', 'note': 'notes', 'x': 'x', 'y': 'y', 'z': 'z'
+  };
+  const normHeader = h => {
+    const k = String(h).toLowerCase().replace(/[^a-z]/g, '');
+    return HEADER_MAP[k] || k;
+  };
+
   Papa.parse(CSV_PATH, {
     download: true,
     header: true,
     dynamicTyping: true,
     skipEmptyLines: true,
+    transformHeader: normHeader,
     complete: function(results) {
-      DATA = results.data.filter(row => row.filename && row.x !== undefined);
+      DATA = results.data.filter(row => row.filename && Number.isFinite(Number(row.x)) && row.x !== null);
+      if (!DATA.length) {
+        countDiv.textContent = "Nessun punto valido nel CSV (mancano le colonne X, Y, Z?).";
+        return;
+      }
       initScene();
     },
     error: function(err) {
@@ -93,7 +109,7 @@
 
     DATA.forEach((item, index) => {
       // Genera un colore basato sulla categoria (o bianco di default)
-      const color = item.category ? stringToColor(String(item.category)) : 0x66aaff;
+      const color = item.category ? stringToColor(String(item.category)) : new THREE.Color(0x66aaff);
       const material = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.9 });
       
       const mesh = new THREE.Mesh(geometry, material);
@@ -111,11 +127,8 @@
   // Funzione per assegnare colori consistenti alle categorie
   function stringToColor(str) {
     let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const c = (hash & 0x00FFFFFF).toString(16).toUpperCase();
-    return parseInt("0x" + "00000".substring(0, 6 - c.length) + c, 16);
+    for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    return new THREE.Color().setHSL(Math.abs(hash) % 360 / 360, 0.75, 0.62);
   }
 
   // Logica di filtro (ricerca testuale + categoria)
@@ -128,7 +141,7 @@
       const d = mesh.userData;
       const matchesCat = !selectedCat || String(d.category) === selectedCat;
       
-      const searchableText = [d.id, d.filename, d.subject, d.author, d.notes]
+      const searchableText = [d.id, d.filename, d.ringhiera, d.materiale, d.struttura, d.base, d.category, d.author, d.source, d.notes]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -186,13 +199,16 @@
   function showTooltip(item, x, y) {
     const imgSrc = IMG_DIR + encodeURIComponent(item.filename);
     tipDiv.innerHTML = `
-      <strong>${item.subject || item.filename}</strong>
+      <strong>${item.ringhiera || item.filename}</strong>
       <img src="${imgSrc}" alt="${item.filename}" onerror="this.style.display='none'">
       <div class="meta">
         ${item.id ? `<div><b>ID:</b> ${item.id}</div>` : ''}
         ${item.category ? `<div><b>Categoria:</b> ${item.category}</div>` : ''}
+        ${item.materiale ? `<div><b>Materiale:</b> ${item.materiale}</div>` : ''}
+        ${item.struttura ? `<div><b>Struttura:</b> ${item.struttura}</div>` : ''}
+        ${item.base ? `<div><b>Base:</b> ${item.base}</div>` : ''}
         ${item.author ? `<div><b>Autore:</b> ${item.author}</div>` : ''}
-        ${item.source ? `<div><b>Fonte:</b> ${item.source}</div>` : ''}
+        ${item.source ? `<div style="word-break:break-all"><b>Fonte:</b> ${String(item.source).slice(0,60)}</div>` : ''}
         ${item.notes ? `<div><b>Note:</b> ${item.notes}</div>` : ''}
       </div>
     `;
