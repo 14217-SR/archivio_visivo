@@ -2,31 +2,419 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Archivio visivo — mappa t-SNE 3D</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>PODIUM — Archivio Visivo · Mappa t-SNE 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Castoro+Titling&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101116; color: #fff; font: 14px Arial, sans-serif; }
-    canvas { display: block; }
-    #panel { position: fixed; z-index: 5; top: 16px; left: 16px; max-width: 310px; background: #171923ef; padding: 16px 18px; border: 1px solid #454858; border-radius: 10px; box-shadow: 0 8px 30px #0008; }
-    #panel h2 { font-size: 17px; margin: 0 0 8px; }
-    #panel p { line-height: 1.45; color: #c9cad2; margin: 6px 0; }
-    #search { width: 100%; box-sizing: border-box; padding: 9px; border-radius: 6px; border: 1px solid #555; background: #252936; color: white; margin: 8px 0; }
-    #category { width: 100%; padding: 8px; background: #252936; color: white; border: 1px solid #555; border-radius: 6px; }
-    #tip { display: none; position: fixed; z-index: 10; pointer-events: none; background: #fff; color: #171717; padding: 10px; border-radius: 8px; max-width: 260px; box-shadow: 0 8px 30px #0008; }
-    #tip img { display: block; width: 220px; max-height: 180px; object-fit: contain; margin: 7px auto; background: #f0f0f0; }
-    #tip .meta { font-size: 12px; line-height: 1.4; color: #444; max-width: 240px; white-space: normal; }
-    #count { font-size: 12px; color: #b8bac6; margin-top: 8px; }
+    :root {
+      --acc: #f0745a;
+      --bg: #0c0e14;
+      --fg: #f5f1ea;
+      --f-d: 'Castoro Titling', Georgia, serif;
+      --f-s: 'Inter', system-ui, -apple-system, sans-serif;
+      --ease: cubic-bezier(.22, 1, .36, 1);
+      --pt: max(16px, env(safe-area-inset-top));
+      --pb: max(16px, env(safe-area-inset-bottom));
+      --pl: max(16px, env(safe-area-inset-left));
+      --pr: max(16px, env(safe-area-inset-right));
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--f-s);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+
+    /* Effetti atmosferici coerenti con Podium */
+    .fx { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+    #vig { background: radial-gradient(120% 90% at 55% 48%, transparent 52%, rgba(6, 8, 14, .65)); }
+    #glow { background: radial-gradient(65% 50% at 85% 8%, rgba(240, 116, 90, .14), transparent 70%); }
+    #scrim {
+      background: linear-gradient(90deg, rgba(8, 12, 22, .68) 0, rgba(8, 12, 22, .45) 22%, rgba(8, 12, 22, .12) 34%, transparent 45%);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      mask-image: linear-gradient(90deg, #000 0, #000 22%, transparent 38%);
+      -webkit-mask-image: linear-gradient(90deg, #000 0, #000 22%, transparent 38%);
+    }
+
+    .glass {
+      background: rgba(16, 18, 24, .52);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, .12);
+      box-shadow: 0 16px 40px -16px rgba(4, 6, 12, .65);
+    }
+
+    /* Pillola superiore con istruzioni */
+    #hint {
+      position: fixed;
+      z-index: 10;
+      top: var(--pt);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 12px;
+      letter-spacing: .01em;
+      color: rgba(245, 241, 234, .82);
+      white-space: nowrap;
+      pointer-events: none;
+      transition: opacity .8s var(--ease);
+    }
+    #hint.gone { opacity: 0; }
+
+    /* Pannello editoriale laterale */
+    #panel {
+      position: fixed;
+      z-index: 10;
+      left: var(--pl);
+      top: 50%;
+      transform: translateY(-50%);
+      width: min(370px, calc(100vw - 32px));
+      max-height: calc(100vh - 120px);
+      padding: 24px 22px 20px;
+      overflow-y: auto;
+      scrollbar-width: none;
+      text-shadow: 0 1px 12px rgba(6, 8, 14, .6);
+    }
+    #panel::-webkit-scrollbar { display: none; }
+
+    .brand {
+      display: block;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, .14);
+      color: inherit;
+      text-decoration: none;
+    }
+    .brand small {
+      display: block;
+      font: 600 9.5px var(--f-s);
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, .72);
+      margin-bottom: 4px;
+    }
+    .brand b {
+      font: 400 32px/1 var(--f-d);
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      display: block;
+      margin: 2px 0 8px;
+    }
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font: 600 10px var(--f-s);
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, .75);
+      transition: color .3s;
+    }
+    .back-link i {
+      font-style: normal;
+      color: var(--acc);
+      transition: transform .3s var(--ease);
+    }
+    .brand:hover .back-link { color: #fff; }
+    .brand:hover .back-link i { transform: translate(-2px, -2px); }
+
+    .kick {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: 500 10.5px var(--f-s);
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: #fff;
+    }
+    .kick i { width: 24px; height: 1px; background: var(--acc); }
+
+    #panel h2 {
+      font: 400 30px/1.08 var(--f-d);
+      margin: 10px 0 8px;
+      letter-spacing: .02em;
+      text-transform: uppercase;
+    }
+
+    .sub {
+      font-size: 13px;
+      line-height: 1.55;
+      color: rgba(245, 241, 234, .82);
+      margin-bottom: 18px;
+    }
+
+    /* Controlli di ricerca e filtro */
+    .controls { display: flex; flex-direction: column; gap: 10px; }
+
+    .field-wrap { position: relative; }
+
+    #search, #category {
+      width: 100%;
+      height: 42px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, .18);
+      background: rgba(16, 18, 24, .55);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--fg);
+      font: 400 13px var(--f-s);
+      outline: none;
+      transition: border-color .25s, background .25s, box-shadow .25s;
+    }
+    #search::placeholder { color: rgba(245, 241, 234, .48); }
+    #search:focus, #category:focus {
+      border-color: var(--acc);
+      background: rgba(22, 25, 34, .78);
+      box-shadow: 0 0 0 3px rgba(240, 116, 90, .18);
+    }
+
+    #category {
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      padding-right: 36px;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f0745a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+      background-repeat: no-repeat;
+      background-position: right 13px center;
+    }
+    #category option {
+      background: #141720;
+      color: #f5f1ea;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, .14);
+    }
+
+    #count {
+      font: 500 11px var(--f-s);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: rgba(245, 241, 234, .75);
+    }
+
+    #btn-reset {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, .28);
+      background: rgba(255, 255, 255, .06);
+      color: var(--fg);
+      font: 500 10px var(--f-s);
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background .25s, border-color .25s, transform .2s var(--ease);
+    }
+    #btn-reset:hover {
+      background: rgba(240, 116, 90, .22);
+      border-color: var(--acc);
+    }
+    #btn-reset:active { transform: scale(.95); }
+
+    /* Dock inferiore per reset vista */
+    #dock {
+      position: fixed;
+      z-index: 10;
+      bottom: var(--pb);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border-radius: 999px;
+    }
+    .btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: var(--fg);
+      font: 500 12px var(--f-s);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .25s, transform .2s var(--ease);
+    }
+    .btn:hover { background: rgba(255, 255, 255, .13); }
+    .btn:active { transform: scale(.95); }
+    .btn svg {
+      width: 16px;
+      height: 16px;
+      stroke: var(--acc);
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Tooltip / Scheda reperto in stile glass editoriale */
+    #tip {
+      display: none;
+      position: fixed;
+      z-index: 20;
+      pointer-events: none;
+      width: 276px;
+      padding: 14px;
+      border-radius: 20px;
+      background: rgba(14, 16, 23, .84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, .18);
+      box-shadow: 0 18px 44px -10px rgba(0, 0, 0, .75);
+      color: var(--fg);
+    }
+    #tip .tip-kicker {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font: 600 9.5px var(--f-s);
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: var(--acc);
+      margin-bottom: 4px;
+    }
+    #tip .tip-kicker::before {
+      content: '';
+      width: 14px;
+      height: 1px;
+      background: var(--acc);
+    }
+    #tip strong {
+      display: block;
+      font: 400 17px/1.2 var(--f-d);
+      letter-spacing: .02em;
+      text-transform: uppercase;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+    #tip img {
+      display: block;
+      width: 100%;
+      max-height: 175px;
+      object-fit: contain;
+      margin: 8px 0 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, .05);
+      border: 1px solid rgba(255, 255, 255, .1);
+    }
+    #tip .meta {
+      font-size: 12px;
+      line-height: 1.48;
+      color: rgba(245, 241, 234, .82);
+      white-space: normal;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      border-top: 1px solid rgba(255, 255, 255, .12);
+      padding-top: 8px;
+    }
+    #tip .meta b {
+      font-weight: 600;
+      font-size: 10.5px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: rgba(245, 241, 234, .56);
+      margin-right: 4px;
+    }
+
+    @media (max-width: 720px) {
+      #hint, .brand small { display: none; }
+      #scrim {
+        background: linear-gradient(0deg, rgba(8, 12, 22, .75) 0, rgba(8, 12, 22, .48) 38%, rgba(8, 12, 22, .12) 55%, transparent 68%);
+        mask-image: linear-gradient(0deg, #000 0, #000 45%, transparent 66%);
+        -webkit-mask-image: linear-gradient(0deg, #000 0, #000 45%, transparent 66%);
+      }
+      #panel {
+        top: auto;
+        bottom: calc(var(--pb) + 56px);
+        left: var(--pl);
+        right: var(--pr);
+        width: auto;
+        transform: none;
+        padding: 16px;
+      }
+      .brand { margin-bottom: 10px; padding-bottom: 10px; }
+      .brand b { font-size: 24px; }
+      #panel h2 { font-size: 22px; }
+      .sub { display: none; }
+    }
   </style>
 </head>
 <body>
 
-<div id="panel">
-  <h2>ARCHIVIO VISIVO · t-SNE 3D</h2>
-  <p>Trascina per ruotare · rotella per zoom · passa sulle foto per ingrandirle e leggere la scheda.</p>
-  <input id="search" placeholder="Cerca nome, soggetto, autore, note…">
-  <select id="category"><option value="">Tutte le categorie</option></select>
-  <div id="count">Caricamento database...</div>
+<div class="fx" id="scrim"></div>
+<div class="fx" id="vig"></div>
+<div class="fx" id="glow"></div>
+
+<div id="hint" class="glass">Trascina per ruotare · rotella per zoom · passa sulle foto per ingrandirle e leggere la scheda</div>
+
+<aside id="panel" aria-live="polite">
+  <a class="brand" href="javascript:history.back()" title="Torna all'esperienza 3D del palazzo">
+    <small>Atlante Architettonico 3D</small>
+    <b>Podium</b>
+    <span class="back-link"><i>↖</i> Esperienza 3D Palazzo</span>
+  </a>
+
+  <div class="kick"><i></i>Spazio Latente</div>
+  <h2>Archivio Visivo</h2>
+  <p class="sub">Proiezione tridimensionale t-SNE dei reperti fotografici dell'atlante dei balconi.</p>
+
+  <div class="controls">
+    <div class="field-wrap">
+      <input id="search" type="search" placeholder="Cerca nome, soggetto, autore, note…" autocomplete="off">
+    </div>
+    <div class="field-wrap">
+      <select id="category" aria-label="Filtra per categoria">
+        <option value="">Tutte le categorie</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="status-row">
+    <div id="count">Caricamento database…</div>
+    <button id="btn-reset" type="button" title="Azzera filtri di ricerca">Reset</button>
+  </div>
+</aside>
+
+<div id="dock" class="glass">
+  <button class="btn" id="btn-camera-reset" type="button" title="Riporta la camera al centro">
+    <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+    <span>Centra mappa</span>
+  </button>
 </div>
+
 <div id="tip"></div>
 
 <!-- Librerie esterne: Three.js, OrbitControls e PapaParse per leggere il CSV -->
@@ -44,12 +432,15 @@
 
   // Inizializzazione Scena Three.js
   const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0c0e14, 0.0011);
+
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
   camera.position.set(0, 0, 250);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x0c0e14, 1);
   document.body.appendChild(renderer.domElement);
 
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -61,9 +452,13 @@
   const categorySelect = document.getElementById('category');
   const countDiv = document.getElementById('count');
   const tipDiv = document.getElementById('tip');
+  const hintDiv = document.getElementById('hint');
+
+  // Dissolvenza automatica del suggerimento iniziale come in Podium
+  window.addEventListener('pointerdown', () => setTimeout(() => hintDiv.classList.add('gone'), 2200), { once: true });
+  setTimeout(() => hintDiv.classList.add('gone'), 9000);
 
   // Caricamento e parsing del CSV
-  // Mappa le intestazioni del CSV (maiuscole, punti, spazi) sui nomi usati nel codice
   const HEADER_MAP = {
     'id': 'id', 'filename': 'filename', 'ringhiera': 'ringhiera', 'materiale': 'materiale',
     'strutturadisupporto': 'struttura', 'base': 'base', 'categoria': 'category',
@@ -83,7 +478,7 @@
     complete: function(results) {
       DATA = results.data.filter(row => row.filename && Number.isFinite(Number(row.x)) && row.x !== null);
       if (!DATA.length) {
-        countDiv.textContent = "Nessun punto valido nel CSV (mancano le colonne X, Y, Z?).";
+        countDiv.textContent = "Nessun punto valido nel CSV.";
         return;
       }
       initScene();
@@ -95,7 +490,6 @@
   });
 
   function initScene() {
-    // Popola il menu a tendina delle categorie
     const categories = [...new Set(DATA.map(d => d.category).filter(Boolean))].sort();
     categories.forEach(cat => {
       const opt = document.createElement('option');
@@ -104,8 +498,8 @@
       categorySelect.appendChild(opt);
     });
 
-    const SIZE = 13;      // altezza/larghezza massima di ogni foto nello spazio 3D
-    const TEX_MAX = 512;  // le foto vengono rimpicciolite a max 512 px per la GPU
+    const SIZE = 13;
+    const TEX_MAX = 512;
 
     DATA.forEach((item) => {
       const material = new THREE.SpriteMaterial({ transparent: true, opacity: 0.97 });
@@ -116,7 +510,6 @@
       scene.add(sprite);
       pointMeshes.push(sprite);
 
-      // Carica direttamente l'immagine originale e la riduce con un canvas
       const img = new Image();
       img.onload = () => {
         const k = Math.min(1, TEX_MAX / Math.max(img.width, img.height));
@@ -138,14 +531,6 @@
     animate();
   }
 
-  // Funzione per assegnare colori consistenti alle categorie
-  function stringToColor(str) {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    return new THREE.Color().setHSL(Math.abs(hash) % 360 / 360, 0.75, 0.62);
-  }
-
-  // Logica di filtro (ricerca testuale + categoria)
   function updateFilter() {
     const query = searchInput.value.toLowerCase().trim();
     const selectedCat = categorySelect.value;
@@ -154,7 +539,7 @@
     pointMeshes.forEach(mesh => {
       const d = mesh.userData;
       const matchesCat = !selectedCat || String(d.category) === selectedCat;
-      
+
       const searchableText = [d.id, d.filename, d.ringhiera, d.materiale, d.struttura, d.base, d.category, d.author, d.source, d.notes]
         .filter(Boolean)
         .join(' ')
@@ -169,11 +554,23 @@
       }
     });
 
-    countDiv.textContent = `Visualizzati ${visibleCount} di ${DATA.length} elementi`;
+    countDiv.textContent = `${visibleCount} / ${DATA.length} reperti`;
   }
 
   searchInput.addEventListener('input', updateFilter);
   categorySelect.addEventListener('change', updateFilter);
+
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    searchInput.value = '';
+    categorySelect.value = '';
+    updateFilter();
+  });
+
+  document.getElementById('btn-camera-reset').addEventListener('click', () => {
+    camera.position.set(0, 0, 250);
+    controls.target.set(0, 0, 0);
+    controls.update();
+  });
 
   // Gestione Hover / Tooltip con Raycaster
   const raycaster = new THREE.Raycaster();
@@ -205,12 +602,12 @@
         hoveredMesh = null;
       }
       tipDiv.style.display = 'none';
-      document.body.style.cursor = 'default';
+      document.body.style.cursor = 'grab';
     }
   });
 
   function setHover(m, on) {
-    const f = on ? 1.5 : 1, [w, hh] = m.userData.dims;
+    const f = on ? 1.55 : 1, [w, hh] = m.userData.dims;
     m.scale.set(w * f, hh * f, 1);
     m.renderOrder = on ? 10 : 0;
   }
@@ -218,17 +615,17 @@
   function showTooltip(item, x, y) {
     const imgSrc = IMG_DIR + encodeURIComponent(item.filename);
     tipDiv.innerHTML = `
+      <div class="tip-kicker">${item.category || 'Reperto'}</div>
       <strong>${item.ringhiera || item.filename}</strong>
       <img src="${imgSrc}" alt="${item.filename}" onerror="this.style.display='none'">
       <div class="meta">
-        ${item.id ? `<div><b>ID:</b> ${item.id}</div>` : ''}
-        ${item.category ? `<div><b>Categoria:</b> ${item.category}</div>` : ''}
-        ${item.materiale ? `<div><b>Materiale:</b> ${item.materiale}</div>` : ''}
-        ${item.struttura ? `<div><b>Struttura:</b> ${item.struttura}</div>` : ''}
-        ${item.base ? `<div><b>Base:</b> ${item.base}</div>` : ''}
-        ${item.author ? `<div><b>Autore:</b> ${item.author}</div>` : ''}
-        ${item.source ? `<div style="word-break:break-all"><b>Fonte:</b> ${String(item.source).slice(0,60)}</div>` : ''}
-        ${item.notes ? `<div><b>Note:</b> ${item.notes}</div>` : ''}
+        ${item.id ? `<div><b>ID</b> ${item.id}</div>` : ''}
+        ${item.materiale ? `<div><b>Materiale</b> ${item.materiale}</div>` : ''}
+        ${item.struttura ? `<div><b>Supporto</b> ${item.struttura}</div>` : ''}
+        ${item.base ? `<div><b>Base</b> ${item.base}</div>` : ''}
+        ${item.author ? `<div><b>Autore</b> ${item.author}</div>` : ''}
+        ${item.source ? `<div style="word-break:break-all"><b>Fonte</b> ${String(item.source).slice(0, 60)}</div>` : ''}
+        ${item.notes ? `<div><b>Note</b> ${item.notes}</div>` : ''}
       </div>
     `;
     tipDiv.style.display = 'block';
@@ -236,23 +633,23 @@
   }
 
   function moveTooltip(x, y) {
-    const offset = 15;
+    const offset = 16;
+    const tipW = 290;
+    const tipH = tipDiv.offsetHeight || 280;
     let left = x + offset;
     let top = y + offset;
-    if (left + 270 > window.innerWidth) left = x - 270;
-    if (top + 260 > window.innerHeight) top = y - 260;
+    if (left + tipW > window.innerWidth) left = x - tipW;
+    if (top + tipH > window.innerHeight) top = Math.max(16, window.innerHeight - tipH - 16);
     tipDiv.style.left = left + 'px';
     tipDiv.style.top = top + 'px';
   }
 
-  // Ridimensionamento finestra
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // Loop di rendering
   function animate() {
     requestAnimationFrame(animate);
     controls.update();
